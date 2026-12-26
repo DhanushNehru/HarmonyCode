@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { AI_RECOMMENDATIONS_ENABLED } from "../config/features";
 import { useTransition, animated } from "@react-spring/web";
 import Card from "./Card";
 import {
@@ -49,49 +49,36 @@ import { FaHelicopter, FaGhost } from "react-icons/fa";
 const AiRecommendation = ({ data }) => {
   const [recommendation, setRecommendation] = useState([]);
   const [search, setSearch] = useState("");
-  const genAI = new GoogleGenerativeAI(process.env.NEXT_PUBLIC_GEMINI_API_KEY);
+  const [status, setStatus] = useState("idle");
 
-  const model = genAI.getGenerativeModel({
-    model: "gemini-1.5-flash",
-  });
-
-  const generationConfig = {
-    temperature: 1,
-    topP: 0.95,
-    topK: 64,
-    maxOutputTokens: 8192,
-    responseMimeType: "text/plain",
-  };
   async function run() {
-    const chatSession = model.startChat({
-      generationConfig,
-      history: [
-        {
-          role: "user",
-          parts: [
-            {
-              text:
-                "const data =" +
-                JSON.stringify(data) +
-                " you have given data , recommend blend of these sound, according to prompt given in next output,  return a string contain titles separated by comma from data",
-            },
-          ],
-        },
-      ],
-    });
+    if (!AI_RECOMMENDATIONS_ENABLED) return;
 
-    const result = await chatSession.sendMessage(search);
-    const response = await result.response.text();
-    console.log(result.response.text());
-    let cleanedResponse =
-      search.length < 0 ? [] : response.split(",").map((title) => title.trim());
-    if (cleanedResponse.length > 5) {
-      cleanedResponse.splice(5);
+    setStatus("loading");
+    try {
+      const response = await fetch("/api/gemini", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: search,
+          titles: data.map((item) => item.title),
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Gemini request failed with status " + response.status);
+      }
+
+      const payload = await response.json();
+      const titles = Array.isArray(payload.titles) ? payload.titles : [];
+
+      setRecommendation(data.filter((item) => titles.includes(item.title)));
+      setStatus("idle");
+    } catch (error) {
+      console.error("AI recommendation failed:", error);
+      setRecommendation([]);
+      setStatus("error");
     }
-
-    setRecommendation(
-      data.filter((item) => cleanedResponse.includes(item.title))
-    );
   }
 
   useEffect(() => {
@@ -104,6 +91,19 @@ const AiRecommendation = ({ data }) => {
     config: { tension: 220, friction: 120 },
     trail: 130,
   });
+
+  if (!AI_RECOMMENDATIONS_ENABLED) {
+    return (
+      <div className="w-full rounded-xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-md transition-colors duration-300 px-4 sm:px-6 py-4">
+        <h1 className="text-3xl font-semibold text-center p-2 text-gray-800 dark:text-gray-200 transition-colors duration-300">
+          AI Recommendation
+        </h1>
+        <p className="text-center text-sm text-gray-500 dark:text-gray-400 py-4">
+          AI recommendations are temporarily unavailable. Every sound below still works.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="container mx-auto rounded-xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-md transition-colors duration-300 px-4 sm:px-6 py-4">
@@ -130,11 +130,17 @@ const AiRecommendation = ({ data }) => {
         </button>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-5 my-6 sm:my-8 w-[92%] sm:w-[90%] mx-auto">
-        {transition((style, card) => (
-          <animated.div style={style} key={card.title}>
-            <Card title={card.title} Icon={card.icon} />
-          </animated.div>
-        ))}
+        {status === "error" ? (
+          <p className="text-sm text-center text-gray-500 dark:text-gray-400">
+            AI recommendations are unavailable right now. Pick any sound below instead.
+          </p>
+        ) : (
+          transition((style, card) => (
+            <animated.div style={style} key={card.title}>
+              <Card title={card.title} Icon={card.icon} />
+            </animated.div>
+          ))
+        )}
       </div>
     </div>
   );
