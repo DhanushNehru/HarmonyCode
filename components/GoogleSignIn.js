@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext.js';
+import { SIGN_IN_ENABLED } from '../config/features';
 
 const GoogleSignIn = () => {
     const { currentUser, googleSignIn } = useAuth();
@@ -21,7 +22,7 @@ const GoogleSignIn = () => {
         }
     }
     
-    return loading ? null : (
+    return loading || !SIGN_IN_ENABLED ? null : (
       <button
         onClick={handleSignIn}
         className="px-4 py-2 border flex gap-2 border-slate-200 rounded-lg text-slate-700 dark:text-white hover:border-slate-400 hover:text-slate-900 hover:shadow transition duration-150"
