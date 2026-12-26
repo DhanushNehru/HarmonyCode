@@ -7,6 +7,7 @@ import Footer from "../components/Footer";
 import ThemeToggler from "../components/ThemeToggler";
 import SignInPrompt from "../components/SignInPrompt";
 import { AuthProvider, useAuth } from "../context/AuthContext";
+import { SIGN_IN_ENABLED } from "../config/features";
 
 const HomeContent = () => {
 	const [showSignInPrompt, setShowSignInPrompt] = useState(false);
@@ -16,7 +17,7 @@ const HomeContent = () => {
 		// Show sign-in prompt after 3 seconds if user is not signed in
 		const timer = setTimeout(() => {
 			try {
-				if (!currentUser && !localStorage.getItem('signInPromptDismissed')) {
+				if (SIGN_IN_ENABLED && !currentUser && !localStorage.getItem('signInPromptDismissed')) {
 					setShowSignInPrompt(true);
 				}
 			} catch (error) {
@@ -44,7 +45,7 @@ const HomeContent = () => {
 			<Cards />
 			<Footer />
 			<ThemeToggler />
-			{showSignInPrompt && <SignInPrompt onClose={handleCloseSignInPrompt} />}
+			{SIGN_IN_ENABLED && showSignInPrompt && <SignInPrompt onClose={handleCloseSignInPrompt} />}
 		</div>
 	);
 };
@@ -96,4 +97,3 @@ const Home = () => {
 };
 
 export default Home;
-
