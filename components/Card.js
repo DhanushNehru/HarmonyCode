@@ -60,13 +60,26 @@ const Card = ({ title, Icon, onPlayStateChange, singleMode, playingCard, handleP
     };
   }, [onPlayStateChange]);
 
-  // Single mode: only pause. Starting happens in the click handler so the
-  // browser still sees a user gesture.
+  // Single mode: pause every card that is not the selected one, and make sure
+  // the selected card is playing. The click handler already started it inside
+  // the user gesture; this only recovers if the element was replaced by a
+  // re-render.
   useEffect(() => {
-    if (singleMode && playingCard !== title && audioRef.current) {
-      audioRef.current.pause();
+    const audio = audioRef.current;
+    if (!singleMode || !audio) return;
+
+    if (playingCard !== title) {
+      audio.pause();
+      return;
     }
-  }, [playingCard, singleMode, title]);
+
+    if (audio.paused && !unavailable) {
+      const played = audio.play();
+      if (played && typeof played.then === 'function') {
+        played.catch(() => {});
+      }
+    }
+  }, [playingCard, singleMode, title, unavailable]);
 
   // function to generate random color
   const getRandomColor = () => {
