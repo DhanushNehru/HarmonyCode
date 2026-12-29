@@ -1,41 +1,85 @@
 import { useState, useRef, useEffect } from 'react';
 
-import { useAuth } from '../context/AuthContext.js';
 import { COLOR_PALETTE } from '../constants/colors.js';
 
 import { Slider } from '@mui/material';
 
-const Card = ({ title, Icon, onPlayStateChange,singleMode, playingCard, handlePlay, isPlayingGlobal }) => {
+const Card = ({ title, Icon, onPlayStateChange, singleMode, playingCard, handlePlay, isPlayingGlobal }) => {
   const [volume, setVolume] = useState(1);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const audioRef = useRef(null);
-  const { currentUser, googleSignIn } = useAuth();
-  useEffect(() => {
-    const handleStopAll = () => {
-      if (isPlaying && audioRef.current) {
-        audioRef.current.pause();
+
+  const active = singleMode ? playingCard === title : isPlaying;
+
+  const stop = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    setIsPlaying(false);
+    onPlayStateChange(false);
+  };
+
+  // Start playback. This has to run inside the click handler: iOS Safari and
+  // mobile Chrome only let audio start from a user gesture, so a play() call
+  // made later from an effect is blocked and the card looks broken.
+  const start = () => {
+    const audio = audioRef.current;
+    if (!audio || unavailable) return;
+
+    setIsPlaying(true);
+    onPlayStateChange(true);
+
+    const played = audio.play();
+    if (played && typeof played.then === 'function') {
+      played.catch((error) => {
+        // Blocked by the browser, or the file could not be decoded.
+        console.warn(`Could not play "${title}":`, error);
         setIsPlaying(false);
         onPlayStateChange(false);
+        if (singleMode) {
+          handlePlay(null);
+        }
+      });
+    }
+  };
+
+  useEffect(() => {
+    const handleStopAll = () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
       }
+      setIsPlaying(false);
+      onPlayStateChange(false);
     };
 
     window.addEventListener('stopAllSounds', handleStopAll);
-    
+
     return () => {
       window.removeEventListener('stopAllSounds', handleStopAll);
     };
-  }, [isPlaying, onPlayStateChange]);
+  }, [onPlayStateChange]);
 
-  // useEffect() for single mode
+  // Single mode: pause every card that is not the selected one, and make sure
+  // the selected card is playing. The click handler already started it inside
+  // the user gesture; this only recovers if the element was replaced by a
+  // re-render.
   useEffect(() => {
-    if (singleMode) {
-      if (playingCard === title) {
-        audioRef.current.play();
-      } else {
-        audioRef.current.pause();
+    const audio = audioRef.current;
+    if (!singleMode || !audio) return;
+
+    if (playingCard !== title) {
+      audio.pause();
+      return;
+    }
+
+    if (audio.paused && !unavailable) {
+      const played = audio.play();
+      if (played && typeof played.then === 'function') {
+        played.catch(() => {});
       }
     }
-  }, [playingCard, singleMode]);
+  }, [playingCard, singleMode, title, unavailable]);
 
   // function to generate random color
   const getRandomColor = () => {
@@ -56,73 +100,43 @@ const Card = ({ title, Icon, onPlayStateChange,singleMode, playingCard, handlePl
     transition: 'all 0.2s ease-in-out',
   };
 
-  const checkAuth = () => {
-    if (currentUser) {
-      return true;
-    }
-
-    try {
-      googleSignIn().then(() => {
-        return true;
-      });
-    } catch (error) {
-      console.log(error);
-      return false;
-    }
-  };
-
   const changeVolume = (event) => {
-    setVolume(event.target.value / 100);
-    audioRef.current.volume = volume;
+    const nextVolume = event.target.value / 100;
+    setVolume(nextVolume);
+    if (audioRef.current) {
+      audioRef.current.volume = nextVolume;
+    }
   };
 
   const startStopSound = () => {
-    if (checkAuth()) {
-      if (singleMode) {
-        if (playingCard === title) {
+    if (unavailable) return;
 
-          handlePlay(null);
-        } else {
-          handlePlay(title);
-        }
-
+    if (singleMode) {
+      if (playingCard === title) {
+        stop();
+        handlePlay(null);
+      } else {
+        handlePlay(title);
+        start();
       }
-      else{
-        if (!isPlaying) {
-          audioRef.current.play();
-        } else {
-          audioRef.current.pause();
-        }
+      return;
+    }
 
-        setIsPlaying(!isPlaying);
-        onPlayStateChange(!isPlaying);
-      }
+    if (isPlaying) {
+      stop();
+    } else {
+      start();
     }
   };
 
   const getSrc = (title) => {
-    let src = '/sounds/';
-    const firstCharacterLower = title[0].toLowerCase();
-
-    if (title.includes(' ')) {
-      const spaceIndex = title.indexOf(' ');
-      src +=
-        firstCharacterLower +
-        title.slice(1, spaceIndex) +
-        '_' +
-        title[spaceIndex + 1].toLowerCase() +
-        title.slice(spaceIndex + 2);
-    } else {
-      src += firstCharacterLower + title.slice(1);
-    }
-    src += '.mp3';
-    return src;
+    return '/sounds/' + title.toLowerCase().replace(/\s+/g, '_') + '.mp3';
   };
 
   return (
     <div
       className={`relative bg-white p-4 rounded-2xl w-[240px] h-[220px] shadow-lg hover:shadow-2xl hover:bg-gradient-to-br hover:from-gray-50 hover:to-gray-100 hover:translate-y-[-4px] hover:scale-105 cursor-pointer transition-all duration-300 ease-out flex flex-col space-y-4 dark:bg-[#252424] hover:dark:bg-gradient-to-br hover:dark:from-gray-800 hover:dark:to-gray-900 ${
-        isPlaying && 'border-4 border-blue-500 ring-4 ring-blue-200 dark:ring-blue-800'
+        active && 'border-4 border-blue-500 ring-4 ring-blue-200 dark:ring-blue-800'
       }`}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
@@ -148,9 +162,13 @@ const Card = ({ title, Icon, onPlayStateChange,singleMode, playingCard, handlePl
             filter: isHovered ? `drop-shadow(0 0 8px ${randomColor}60)` : 'none',
           }}
         />
+
+        {unavailable && (
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">No audio yet</p>
+        )}
       </div>
 
-      {isPlaying || isPlayingGlobal  && (
+      {active && !unavailable && (
         <div className="absolute bottom-0 left-0 right-0 bg-[whitesmoke] rounded-b-2xl flex items-center justify-center p-2 dark:bg-[#1a1a1a]">
           <Slider
             aria-label="Volume"
@@ -164,10 +182,15 @@ const Card = ({ title, Icon, onPlayStateChange,singleMode, playingCard, handlePl
 
       <audio
         src={getSrc(title)}
-        controls
         ref={audioRef}
         loop
+        preload="metadata"
         className="hidden"
+        onError={() => {
+          setUnavailable(true);
+          setIsPlaying(false);
+          onPlayStateChange(false);
+        }}
       ></audio>
     </div>
   );
